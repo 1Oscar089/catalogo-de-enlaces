@@ -6,7 +6,7 @@
    (es la URL que termina en /exec) y recarga la página.
    ========================================================================== */
 
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzL4gGx9a9RxoZh4e_yiweRVTB4Jg4RZSNMVPm2iW6PBd3-vv_zUSij3qPXykNMtJA2/exec'; // Ej.: 'https://script.google.com/macros/s/AKfycb…/exec'
+const APPS_SCRIPT_URL = ''; // Ej.: 'https://script.google.com/macros/s/AKfycb…/exec'
 
 /* --------------------------------------------------------------------------
    Datos de ejemplo: sirven para probar el diseño ANTES de conectar la hoja.
@@ -21,6 +21,101 @@ const DEMO_DATA = [
   { id: 'demo-6', categoria: 'Productividad', titulo: 'Notion', descripcion: 'Espacio de trabajo todo en uno: notas, wikis y bases de datos.', enlace: 'https://www.notion.so' },
   { id: 'demo-7', categoria: 'Productividad', titulo: 'Trello', descripcion: 'Tableros Kanban para organizar tareas y proyectos.', enlace: 'https://trello.com' }
 ];
+
+/* ==========================================================================
+   CONTROL DE ACCESO (pantalla de bloqueo)
+   --------------------------------------------------------------------------
+   La semilla secreta es compartida con el archivo local "generador-acceso.html"
+   (que NO debe subirse al repositorio). El código que muestra la página se
+   calcula con el navegador, el dispositivo, la hora exacta (con milisegundos)
+   y la fecha; la contraseña es la transformación secreta de ese código.
+   Si cambias la semilla, cámbiala IGUAL en ambos archivos.
+   ========================================================================== */
+
+const SECRET_SEED = [67, 65, 84, 65, 76, 79, 71, 79, 45, 50, 48, 50, 54, 45, 78, 69, 66, 85, 76, 65, 45, 55, 55, 51, 49]
+  .map((c) => String.fromCharCode(c)).join('');
+const LS_KEY = 'catalogo_enlaces_acceso';
+const AUTH_TOKEN = codeFromHash(SECRET_SEED + '|token-acceso-local', 12); // se guarda en localStorage al desbloquear
+
+/* Hash FNV-1a de 32 bits (idéntico en generador-acceso.html) */
+function strHash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/* Deriva un código decimal de `len` dígitos a partir de un texto */
+function codeFromHash(str, len) {
+  let out = '';
+  let i = 0;
+  while (out.length < len) {
+    out += String(strHash(str + '::' + i) % 100000000).padStart(8, '0');
+    i++;
+  }
+  return out.slice(0, len);
+}
+
+/* Huella del navegador y del dispositivo */
+function fingerprintStr() {
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (err) { tz = ''; }
+  return [
+    navigator.userAgent || '',
+    navigator.platform || '',
+    navigator.language || '',
+    (screen && screen.width ? screen.width : 0) + 'x' + (screen && screen.height ? screen.height : 0),
+    tz
+  ].join('|');
+}
+
+/* Fecha de hoy (año-mes-día) */
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+}
+
+/* Código de 10 dígitos: navegador + dispositivo + hora con milisegundos + fecha */
+function generateChallenge() {
+  const ahora = new Date();
+  const entrada = [fingerprintStr(), String(ahora.getTime()), todayStr()].join('|');
+  return codeFromHash(entrada, 10);
+}
+
+/* Contraseña (10 dígitos) asociada a un código — misma lógica en el generador */
+function passwordFromChallenge(code) {
+  return codeFromHash(SECRET_SEED + '|' + String(code || '').trim(), 10);
+}
+
+/* ==========================================================================
+   CATEGORÍAS PREDEFINIDAS (selector del formulario — editables a gusto)
+   ========================================================================== */
+
+const CATEGORIES = [
+  'General',
+  'Desarrollo', 'Programación', 'Documentación', 'Tecnología', 'Inteligencia Artificial',
+  'Diseño', 'Fotografía', 'Arte', 'Blogs', 'Noticias',
+  'Educación', 'Cursos', 'Tutoriales', 'Idiomas', 'Libros',
+  'Productividad', 'Herramientas', 'Trabajo', 'Empleo', 'Freelance',
+  'Marketing', 'Ventas', 'Emprendimiento', 'Negocios', 'Finanzas',
+  'Inversiones', 'Bancos', 'Compras', 'Ofertas', 'Inmobiliaria',
+  'Salud', 'Fitness', 'Nutrición', 'Cocina', 'Recetas',
+  'Viajes', 'Turismo', 'Hoteles', 'Transporte', 'Entretenimiento',
+  'Películas', 'Series', 'Música', 'Videojuegos', 'Deportes',
+  'Lectura', 'Ciencia', 'Historia', 'Hogar', 'Mascotas',
+  'Moda', 'Belleza', 'Legal', 'Gobierno', 'Servicios',
+  'Eventos', 'Comunidad', 'Favoritos', 'Redes Sociales', 'Otros'
+];
+
+/* Rellena el <select> del formulario: «General» primero y el resto A-Z */
+function populateCategorySelect() {
+  const rest = CATEGORIES.slice(1).sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
+  els.fCategoria.innerHTML = ['General'].concat(rest)
+    .map((c) => '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>')
+    .join('');
+}
 
 /* ==========================================================================
    COMUNICACIÓN CON APPS SCRIPT
@@ -96,7 +191,6 @@ const els = {
   fEnlace: $('#f-enlace'),
   formError: $('#form-error'),
   btnSave: $('#btn-save'),
-  datalist: $('#datalist-categorias'),
   confirmModal: $('#confirm-modal'),
   confirmText: $('#confirm-text'),
   btnConfirmDelete: $('#btn-confirm-delete'),
@@ -104,7 +198,14 @@ const els = {
   toast: $('#toast'),
   toastBox: $('#toast-box'),
   toastMsg: $('#toast-msg'),
-  toastIcon: $('#toast-icon')
+  toastIcon: $('#toast-icon'),
+  lock: $('#lock'),
+  lockCard: $('#lock-card'),
+  lockChallenge: $('#lock-challenge'),
+  lockCopy: $('#lock-copy'),
+  lockForm: $('#lock-form'),
+  lockPassword: $('#lock-password'),
+  lockError: $('#lock-error')
 };
 
 /* ==========================================================================
@@ -157,10 +258,21 @@ function colorIndex(name) {
    INICIALIZACIÓN
    ========================================================================== */
 
-document.addEventListener('DOMContentLoaded', init);
+let currentChallenge = '';
 
-function init() {
+document.addEventListener('DOMContentLoaded', () => {
   bindEvents();
+  bindLockEvents();
+  if (isUnlocked()) {
+    startApp();
+  } else {
+    showLock();
+  }
+});
+
+/* Arranca la aplicación una vez superado el bloqueo */
+function startApp() {
+  hideLock();
   if (APPS_SCRIPT_URL) {
     loadItems();
   } else {
@@ -206,6 +318,112 @@ function onContentClick(e) {
   } else if (action === 'clear-search') {
     els.search.value = '';
     render();
+  }
+}
+
+/* ==========================================================================
+   PANTALLA DE BLOQUEO
+   ========================================================================== */
+
+function isUnlocked() {
+  try {
+    return localStorage.getItem(LS_KEY) === AUTH_TOKEN;
+  } catch (err) {
+    return false;
+  }
+}
+
+function showLock() {
+  // El código se mantiene estable en esta pestaña hasta desbloquear o cerrarla
+  let code = '';
+  try { code = sessionStorage.getItem(LS_KEY + '_reto') || ''; } catch (err) { code = ''; }
+  if (!/^\d{10}$/.test(code)) {
+    code = generateChallenge();
+    try { sessionStorage.setItem(LS_KEY + '_reto', code); } catch (err) { /* sin almacenamiento */ }
+  }
+  currentChallenge = code;
+
+  els.lockChallenge.textContent = formatCodeDigits(currentChallenge);
+  els.lockPassword.value = '';
+  lockShowError('');
+  els.lock.classList.remove('hidden');
+  setTimeout(() => els.lockPassword.focus(), 120);
+}
+
+function hideLock() {
+  els.lock.classList.add('hidden');
+  try { sessionStorage.removeItem(LS_KEY + '_reto'); } catch (err) { /* sin almacenamiento */ }
+}
+
+function bindLockEvents() {
+  els.lockPassword.addEventListener('input', () => {
+    // Solo dígitos, máximo 10
+    const clean = els.lockPassword.value.replace(/\D/g, '').slice(0, 10);
+    if (clean !== els.lockPassword.value) els.lockPassword.value = clean;
+    if (clean.length === 10) lockShowError('');
+  });
+
+  els.lockForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const entered = els.lockPassword.value.replace(/\D/g, '');
+    if (entered.length !== 10) {
+      lockShowError('La contraseña debe tener exactamente 10 dígitos.');
+      return;
+    }
+    if (entered === passwordFromChallenge(currentChallenge)) {
+      try { localStorage.setItem(LS_KEY, AUTH_TOKEN); } catch (err) { /* sin almacenamiento */ }
+      startApp();
+      showToast('Acceso concedido', 'success');
+    } else {
+      lockShowError('Contraseña incorrecta. Genera la correcta con tu generador local.');
+      els.lockPassword.value = '';
+      els.lockPassword.focus();
+      els.lockCard.classList.remove('shake');
+      void els.lockCard.offsetWidth; // reinicia la animación
+      els.lockCard.classList.add('shake');
+    }
+  });
+
+  els.lockCopy.addEventListener('click', async () => {
+    const ok = await copyText(currentChallenge);
+    els.lockCopy.textContent = ok ? 'Copiado' : 'No se pudo copiar';
+    setTimeout(() => { els.lockCopy.textContent = 'Copiar código'; }, 1600);
+  });
+}
+
+function lockShowError(msg) {
+  if (msg) {
+    els.lockError.textContent = msg;
+    els.lockError.classList.remove('hidden');
+  } else {
+    els.lockError.classList.add('hidden');
+  }
+}
+
+/* Muestra el código agrupado en pares: 12 34 56 78 90 */
+function formatCodeDigits(code) {
+  return code.replace(/(\d{2})(?=\d)/g, '$1 ');
+}
+
+/* Copia al portapapeles con respaldo para contextos sin permiso */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (err) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (err2) {
+      return false;
+    }
   }
 }
 
@@ -415,14 +633,19 @@ function openModal(item) {
   els.formError.classList.add('hidden');
   els.form.reset();
 
-  // Categorías existentes como sugerencias del datalist (A-Z)
-  const cats = Array.from(new Set(state.items.map((i) => i.categoria)))
-    .sort((a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' }));
-  els.datalist.innerHTML = cats.map((c) => '<option value="' + escapeHtml(c) + '"></option>').join('');
+  // Select de categorías predefinidas («General» primero, resto A-Z)
+  populateCategorySelect();
 
   if (item) {
     els.modalTitle.textContent = 'Editar elemento';
     els.fId.value = item.id;
+    // Si la categoría guardada no está en la lista, se añade como opción
+    if (!CATEGORIES.includes(item.categoria)) {
+      const opt = document.createElement('option');
+      opt.value = item.categoria;
+      opt.textContent = item.categoria;
+      els.fCategoria.appendChild(opt);
+    }
     els.fCategoria.value = item.categoria;
     els.fTitulo.value = item.titulo;
     els.fDescripcion.value = item.descripcion;
