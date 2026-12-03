@@ -6,7 +6,7 @@
    (es la URL que termina en /exec) y recarga la página.
    ========================================================================== */
 
-const APPS_SCRIPT_URL = ''; // Ej.: 'https://script.google.com/macros/s/AKfycb…/exec'
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzL4gGx9a9RxoZh4e_yiweRVTB4Jg4RZSNMVPm2iW6PBd3-vv_zUSij3qPXykNMtJA2/exec'; // Ej.: 'https://script.google.com/macros/s/AKfycb…/exec'
 
 /* --------------------------------------------------------------------------
    Datos de ejemplo: sirven para probar el diseño ANTES de conectar la hoja.
